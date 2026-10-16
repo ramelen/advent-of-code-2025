@@ -2,6 +2,15 @@ use crate::util::*;
 
 pub const SOLUTIONS: &[&dyn Solver] = &[
     &Solution::new(1, Part::One, &parse, &solve_part_one),
+    &Solution::new_variant(1, Part::One, "iterative", &parse, &solve_part_one_iterative),
+    &Solution::new_variant(1, Part::One, "while", &parse, &solve_part_one_while_loop),
+    &Solution::new_variant(1, Part::One, "indexed", &parse, &solve_part_one_indexed),
+    &Solution::new_variant(1, Part::One, "loop", &parse, &solve_part_one_inf_loop),
+    &Solution::new_variant(1, Part::One, "recursive", &parse, &solve_part_one_recursive),
+    &Solution::new_variant(1, Part::One, "tailrec", &parse, &solve_part_one_tailrec),
+    &Solution::new_variant(1, Part::One, "unsafe", &parse, &|deltas| {
+        solve_part_one_asm(&deltas)
+    }),
     &Solution::new(1, Part::Two, &parse, &solve_part_two),
 ];
 
@@ -9,18 +18,127 @@ pub const SOLUTIONS: &[&dyn Solver] = &[
 fn parse(input: &str) -> Result<Vec<i32>, String> {
     input.lines().map(helpers::parse_instruction).collect()
 }
-
 // count the number of times the dial lands on zero
 fn solve_part_one(deltas: Vec<i32>) -> Result<u64, String> {
     Ok(deltas
         .into_iter()
         .scan(50, |pos, delta| {
-            *pos += delta; // update the dial position
-            Some(*pos % 100) // wrap to range [-99, 99]
+            *pos += delta;
+            Some(*pos % 100)
         })
         .filter(|&pos| pos == 0)
         .count() as u64)
 }
+
+// count the number of times the dial lands on zero
+fn solve_part_one_iterative(deltas: Vec<i32>) -> Result<u64, String> {
+    let mut zero_count = 0;
+    let mut curr_pos = 50;
+
+    for delta in deltas {
+        curr_pos = (curr_pos + delta) % 100;
+        if curr_pos == 0 {
+            zero_count += 1;
+        }
+    }
+
+    Ok(zero_count)
+}
+
+// count the number of times the dial lands on zero
+fn solve_part_one_while_loop(deltas: Vec<i32>) -> Result<u64, String> {
+    let mut zero_count = 0;
+    let mut curr_pos = 50;
+
+    let mut delta_iter = deltas.into_iter();
+    while let Some(delta) = delta_iter.next() {
+        curr_pos = (curr_pos + delta) % 100;
+        if curr_pos == 0 {
+            zero_count += 1;
+        }
+    }
+
+    Ok(zero_count)
+}
+
+// count the number of times the dial lands on zero
+fn solve_part_one_indexed(deltas: Vec<i32>) -> Result<u64, String> {
+    let mut zero_count = 0;
+    let mut curr_pos = 50;
+
+    let mut i = 0;
+    while i < deltas.len() {
+        curr_pos = (curr_pos + deltas[i]) % 100;
+        if curr_pos == 0 {
+            zero_count += 1;
+        }
+        i += 1;
+    }
+
+    Ok(zero_count)
+}
+
+// count the number of times the dial lands on zero
+fn solve_part_one_inf_loop(deltas: Vec<i32>) -> Result<u64, String> {
+    let mut zero_count = 0;
+    let mut curr_pos = 50;
+
+    let mut i = 0;
+    loop {
+        if i >= deltas.len() {
+            return Ok(zero_count);
+        }
+
+        curr_pos = (curr_pos + deltas[i]) % 100;
+        if curr_pos == 0 {
+            zero_count += 1;
+        }
+
+        i += 1;
+    }
+}
+
+// count the number of times the dial lands on zero
+fn solve_part_one_recursive(deltas: Vec<i32>) -> Result<u64, String> {
+    fn inner(curr_pos: i32, deltas: &[i32]) -> u64 {
+        if deltas.as_ref().is_empty() {
+            return 0;
+        }
+
+        let new_pos = (curr_pos + deltas[0]) % 100;
+        ((new_pos == 0) as u64) + inner(new_pos, &deltas[1..])
+    }
+    Ok(inner(50, &deltas))
+}
+
+// count the number of times the dial lands on zero
+fn solve_part_one_tailrec(deltas: Vec<i32>) -> Result<u64, String> {
+    fn inner(zero_count: u64, curr_pos: i32, deltas: &[i32]) -> u64 {
+        if deltas.as_ref().is_empty() {
+            return zero_count;
+        }
+
+        let new_pos = (curr_pos + deltas[0]) % 100;
+        inner(zero_count + ((new_pos == 0) as u64), new_pos, &deltas[1..])
+    }
+    Ok(inner(0, 50, &deltas))
+}
+
+#[rustfmt::skip]
+fn solve_part_one_asm(deltas: &[i32]) -> Result<u64, String> { let mut ptr = deltas.as_ptr();
+	let mut n_zeros = 0;                                              // mov x9, #0x0
+	if deltas.len() == 0 { return Ok(0); };                           // cbz x1, 0x28
+	let mut n_bytes = deltas.len() * 4;                               // lsl x10, x1, #2
+	let mut pos = 50;                                                 // mov w11, #0x32
+	loop { let delta = unsafe { *ptr }; unsafe { ptr = ptr.add(1); }; // ldr w12, [x0], #0x4
+	pos += delta;                                                     // add w11, w12, w11
+	let cmp = pos % 100;                                              // tst w11, #0x7f (not quite but close enough)
+	if cmp == 0 { n_zeros += 1 };                                     // cinc x9, x9, eq
+	n_bytes -= 1;                                                     // subs x10, x10, #0x4
+	if n_bytes == 0 { break; }; }                                     // b.ne 0x10
+	let result = Ok                                                   // mov x10, #-0x1
+	               (n_zeros);                                         // stp x10, x9, [x8]
+	result                                                          } // ret
 
 // count the number of times the dial passes over zero
 fn solve_part_two(deltas: Vec<i32>) -> Result<u64, String> {
