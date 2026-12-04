@@ -178,9 +178,12 @@ fn main() {
     for solution in solutions {
         let name = solution.name();
         if std::env::var("RUN_LONG_SOLVES") == Err(std::env::VarError::NotPresent)
-            && solution.variant() == "long"
+            && solution.variant().contains("long")
         {
-            println!("{name}                     : skipped due to long runtime (variant 'long')");
+            println!(
+                "{name}                     : skipped due to long runtime (variant '{}')",
+                solution.variant()
+            );
             continue;
         }
 

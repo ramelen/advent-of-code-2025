@@ -1,11 +1,12 @@
 use crate::util::*;
 use rayon::prelude::*;
-use std::{collections::HashMap, iter::FilterMap, vec::IntoIter};
+use std::collections::HashMap;
 
 pub const SOLUTIONS: &[&dyn Solver] = &[
     &Solution::new(10, Part::One, &parse, &solve_part_one),
     &Solution::new_variant(10, Part::Two, "long", &parse, &solve_part_two),
-    &Solution::new_variant(10, Part::Two, "fancy", &parse, &solve_part_two_fancy),
+    &Solution::new_variant(10, Part::Two, "less long", &parse, &solve_part_two_fancy),
+    &Solution::new_variant(10, Part::Two, "fancy", &parse, &solve_part_two_fancier),
 ];
 
 fn parse(input: &str) -> Result<Vec<(Vec<bool>, Vec<Vec<usize>>, Vec<u64>)>, String> {
@@ -42,6 +43,23 @@ fn solve_part_two_fancy(
             helpers::reduce_machine(&mut buttons, &mut joltages);
             helpers::solve_machine_fancy(&buttons, &joltages, &mut HashMap::new())
                 .ok_or("all machines must have a solution".to_string())
+        })
+        .sum()
+}
+
+fn solve_part_two_fancier(
+    machines: Vec<(Vec<bool>, Vec<Vec<usize>>, Vec<u64>)>,
+) -> Result<u64, String> {
+    machines
+        .into_par_iter()
+        .map(|(_, mut buttons, mut joltages)| {
+            helpers::reduce_machine(&mut buttons, &mut joltages);
+            helpers::solve_machine_fancier(
+                &buttons,
+                &joltages,
+                &mut helpers::parity_map(&buttons, joltages.len()),
+            )
+            .ok_or("all machines must have a solution".to_string())
         })
         .sum()
 }
@@ -229,7 +247,7 @@ mod helpers {
 
         // for each way to correct the joltage parities, solve a machine with half of the corrected requirements (which are all even) and double the press count, effectively finding a solution where you press each button an even number of times and then at most once
         memo.entry(parities.clone())
-            .or_insert_with(|| parity_correcting_combos(&parities, buttons, joltages).collect())
+            .or_insert_with(|| parity_correcting_combos(&parities, buttons, joltages))
             .to_owned()
             .into_iter()
             .filter_map(|(press_count, joltage_diffs)| {
@@ -251,24 +269,97 @@ mod helpers {
             .min()
     }
 
+    // solve a machine by recursively reducing the machine by approximately half to save on redundant search iterations
+    pub fn solve_machine_fancier(
+        buttons: &[Vec<usize>],
+        joltages: &[u64],
+        memo: &mut HashMap<Vec<bool>, Vec<(u64, Vec<u64>)>>,
+    ) -> Option<u64> {
+        // return early if the joltage requirements have already been met
+        if joltages.iter().all(|&joltage| joltage == 0) {
+            return Some(0);
+        }
+
+        // each element is true if the joltage requirement is odd and false if it is even
+        let parities: Vec<bool> = joltages.iter().map(|joltage| joltage % 2 == 0).collect();
+
+        // for each way to correct the joltage parities, solve a machine with half of the corrected requirements (which are all even) and double the press count, effectively finding a solution where you press each button an even number of times and then at most once
+        memo.entry(parities.clone())
+            .or_default()
+            .to_owned()
+            .into_iter()
+            .filter_map(|(press_count, joltage_diffs)| {
+                // joltage requirements for a reduced machine
+                let reduced_joltages = joltages
+                    .iter()
+                    .zip(joltage_diffs)
+                    // subtract the diff and divide by two to get the reduced requirements
+                    .map(|(original, change)| original.checked_sub(change).map(|val| val / 2))
+                    .collect::<Option<Vec<u64>>>()?;
+
+                // solve the reduced machine
+                solve_machine_fancier(buttons, &reduced_joltages, memo)
+                    // double the count reduced solution and add the count for the parity correction
+                    .map(|count| 2 * count + press_count)
+            })
+            // also try to solve the machine without a reduction as a base case
+            .chain(solve_machine_base_case_inlined(buttons, joltages))
+            .min()
+    }
+
+    pub fn parity_map(
+        buttons: &[Vec<usize>],
+        num_joltages: usize,
+    ) -> HashMap<Vec<bool>, Vec<(u64, Vec<u64>)>> {
+        // initialize with the empty set
+        let mut joltage_states = vec![(0u64, vec![true; num_joltages], vec![0u64; num_joltages])];
+        joltage_states.reserve(2usize.pow(buttons.len().try_into().expect("len is small")));
+
+        let mut parity_correcting_combos = HashMap::new();
+        parity_correcting_combos.insert(
+            vec![true; num_joltages],
+            vec![(0u64, vec![0u64; num_joltages])],
+        );
+
+        for button in buttons {
+            // re-add every combo to the list but with an additional button, so that there is now every combo without the button and every combo with the button somewhere in the list
+            for (count, parity_state, joltage_state) in joltage_states.clone() {
+                let new_count = count + 1;
+                let mut new_joltage_state = joltage_state.clone();
+                let mut new_parity_state = parity_state.clone();
+                for &i in button {
+                    new_joltage_state[i] += 1;
+                    new_parity_state[i] = !new_parity_state[i];
+                }
+                parity_correcting_combos
+                    .entry(new_parity_state.clone())
+                    .or_default()
+                    .push((new_count, new_joltage_state.clone()));
+                joltage_states.push((new_count, new_parity_state, new_joltage_state));
+            }
+        }
+
+        parity_correcting_combos
+    }
+
     // return every combo that reduces the joltage state to only even requirements, using at most one press of each button
     fn parity_correcting_combos(
         parities: &[bool],
         buttons: &[Vec<usize>],
         joltages: &[u64],
-    ) -> FilterMap<
-        IntoIter<(u64, Vec<usize>)>,
-        impl FnMut((u64, Vec<usize>)) -> Option<(u64, Vec<u64>)>,
-    > {
-        combos(buttons).into_iter().filter_map(|(count, combo)| {
-            let joltage_state = vec![0; joltages.len()]
-                .mutate(|joltages| combo.iter().for_each(|&index| joltages[index] += 1));
-            joltage_state
-                .iter()
-                .map(|joltage| joltage % 2 == 0)
-                .eq(parities.iter().copied())
-                .then_some((count, joltage_state))
-        })
+    ) -> Vec<(u64, Vec<u64>)> {
+        combos(buttons)
+            .into_iter()
+            .filter_map(|(count, combo)| {
+                let joltage_state = vec![0; joltages.len()]
+                    .mutate(|joltages| combo.iter().for_each(|&index| joltages[index] += 1));
+                joltage_state
+                    .iter()
+                    .map(|joltage| joltage % 2 == 0)
+                    .eq(parities.iter().copied())
+                    .then_some((count, joltage_state))
+            })
+            .collect()
     }
 
     // attempt to solve a machine using at most one press of each button
@@ -281,6 +372,58 @@ mod helpers {
                 (joltage_state == *joltages).then_some(count)
             })
             .min()
+    }
+
+    // attempt to solve a machine using at most one press of each button, the joltage cannot contain only zeros (but callers already check this)
+    fn solve_machine_base_case_inlined(buttons: &[Vec<usize>], joltages: &[u64]) -> Option<u64> {
+        let mut result = None;
+        // initialize with the empty set
+        let mut joltage_states = vec![(0, vec![0; joltages.len()])];
+        joltage_states.reserve(2usize.pow(buttons.len().try_into().expect("len is small")));
+
+        let mut max_joltage_state = vec![0; joltages.len()];
+        // check if pressing all the buttons is still insufficient to meet the requirements
+        for button in buttons {
+            for &i in button {
+                max_joltage_state[i] += 1;
+            }
+        }
+        if max_joltage_state
+            .iter()
+            .zip(joltages)
+            .any(|(&max_joltage, &target)| max_joltage < target)
+        {
+            return None;
+        }
+
+        for button in buttons {
+            // re-add every combo to the list but with an additional button, so that there is now every combo without the button and every combo with the button somewhere in the list
+            for (count, joltage_state) in joltage_states.clone() {
+                let new_count = count + 1;
+                if let Some(min) = result
+                    && min <= new_count
+                {
+                    continue;
+                }
+                let mut new_joltage_state = joltage_state.clone();
+                for &i in button {
+                    new_joltage_state[i] += 1;
+                }
+                // check if we went over any of the requirements
+                if new_joltage_state
+                    .iter()
+                    .zip(joltages)
+                    .any(|(&new_joltage, &target)| new_joltage > target)
+                {
+                    continue;
+                }
+                if new_joltage_state == *joltages {
+                    result = Some(new_count);
+                }
+                joltage_states.push((new_count, new_joltage_state));
+            }
+        }
+        result
     }
 
     // returns a list of button press counts for all possible ways to press `bins` buttons that add up to `max`
