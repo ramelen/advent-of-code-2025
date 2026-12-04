@@ -37,6 +37,23 @@ mod util {
         }
     }
 
+    // iterate over unordered pairs of unequal values
+    pub fn pairs<T: Clone>(slice: &[T]) -> impl Iterator<Item = (&T, &T)> {
+        slice
+            .iter()
+            .enumerate()
+            .flat_map(|(i, first)| std::iter::repeat(first).zip(slice.iter().skip(i + 1)))
+    }
+
+    // iterate over unordered pairs of unequal values and their indices
+    pub fn pairs_enumerated<T: Clone>(
+        slice: &[T],
+    ) -> impl Iterator<Item = ((usize, &T), (usize, &T))> {
+        slice.iter().enumerate().flat_map(|(i, first)| {
+            std::iter::repeat((i, first)).zip(slice.iter().enumerate().skip(i + 1))
+        })
+    }
+
     pub trait Mutate: Sized {
         // Mutate a value using the given function and return the mutated value. Useful when you only want to mutate something during its construction or if you want to mutate an intermediate value in a much longer method chain.
         #[inline]

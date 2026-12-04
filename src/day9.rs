@@ -13,11 +13,7 @@ fn parse(input: &str) -> Result<Vec<[u64; 2]>, String> {
 
 // find the rectangle with maximum area
 fn solve_part_one(tiles: Vec<[u64; 2]>) -> Result<u64, String> {
-    tiles
-        .iter()
-        .enumerate()
-        // iterate over pairs of corners
-        .flat_map(|(i, first)| std::iter::repeat(first).zip(tiles.iter().skip(i + 1)))
+    pairs(&tiles)
         // get the area
         .map(|(&[x1, y1], &[x2, y2])| (1 + x1.abs_diff(x2)) * (1 + y1.abs_diff(y2)))
         // maximize
@@ -32,12 +28,10 @@ fn solve_part_two(tiles: Vec<[u64; 2]>) -> Result<u64, String> {
 
     // iterate over all rectangles to find the one with the maximum area
     let (processed, new_tiles) = helpers::preprocess(tiles)?; // preprocess data to speed up iteration
-    for (i, &first) in new_tiles.iter().enumerate() {
-        for &second in new_tiles.iter().skip(i + 1) {
-            // update the max area only if it is completely contained within the shape
-            if let Some(area) = helpers::new_area(&processed, max_area, first, second) {
-                max_area = area;
-            }
+    for (&first, &second) in pairs(&new_tiles) {
+        // update the max area only if it is completely contained within the shape
+        if let Some(area) = helpers::new_area(&processed, max_area, first, second) {
+            max_area = area;
         }
     }
 

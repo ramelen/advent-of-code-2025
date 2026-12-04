@@ -83,17 +83,13 @@ fn solve_part_two(junctions: Vec<[u64; 3]>) -> Result<u64, String> {
         .collect::<Vec<Vec<[u64; 3]>>>();
 
     // repeatedly merge circuits until there is only one left
-    Ok(junctions
-        .iter()
-        .enumerate()
-        // iterate over pairs of junctions
-        .flat_map(|(i, &first)| std::iter::repeat(first).zip(junctions.iter().copied().skip(i + 1)))
-        .collect::<Vec<([u64; 3], [u64; 3])>>()
+    Ok(pairs(&junctions)
+        .collect::<Vec<(&[u64; 3], &[u64; 3])>>()
         // sort pairs by their distance to each other
-        .mutate(|pairs| pairs.sort_by_cached_key(helpers::square_dist))
+        .mutate(|pairs| pairs.sort_by_cached_key(|&(&lhs, &rhs)| helpers::square_dist(lhs, rhs)))
         .into_iter()
         // merge each pair until there is only one circuit left
-        .find_map(|(first, second)| {
+        .find_map(|(&first, &second)| {
             helpers::merge_pair(&mut circuits, first, second);
             // the product of the x-coordinates of the last pair to be merged
             (circuits.len() == 1).then_some(first[0] * second[0])
@@ -107,16 +103,12 @@ fn solve_part_two_dsu(junctions: Vec<[u64; 3]>) -> Result<u64, String> {
     let mut circuits = Circuits::new(junctions.len());
 
     // repeatedly merge circuits until there is only one left
-    Ok(junctions
-        .iter()
-        .enumerate()
-        // iterate over pairs of junctions
-        .flat_map(|(i, &first)| {
-            std::iter::repeat((i, first)).zip(junctions.iter().copied().enumerate().skip(i + 1))
-        })
-        .collect::<Vec<((usize, [u64; 3]), (usize, [u64; 3]))>>()
+    Ok(pairs_enumerated(&junctions)
+        .collect::<Vec<((usize, &[u64; 3]), (usize, &[u64; 3]))>>()
         // sort pairs by their distance to each other
-        .mutate(|pairs| pairs.sort_by_cached_key(helpers::square_dist_enumerated))
+        .mutate(|pairs| {
+            pairs.sort_by_cached_key(|&((_, &lhs), (_, &rhs))| helpers::square_dist(lhs, rhs))
+        })
         .into_iter()
         // merge each pair until there is only one circuit left
         .find_map(|((i, first), (j, second))| {
@@ -133,14 +125,8 @@ fn solve_part_two_heap(junctions: Vec<[u64; 3]>) -> Result<u64, String> {
     let mut circuits = Circuits::new(junctions.len());
 
     // repeatedly merge circuits until there is only one left
-    let mut pairs = junctions
-        .iter()
-        .enumerate()
-        // iterate over pairs of junctions
-        .flat_map(|(i, &first)| {
-            std::iter::repeat((i, first)).zip(junctions.iter().copied().enumerate().skip(i + 1))
-        })
-        .map(|x| Reverse(Pair::new(x)))
+    let mut pairs = pairs_enumerated(&junctions)
+        .map(|((i, &lhs), (j, &rhs))| Reverse(Pair::new(((i, lhs), (j, rhs)))))
         .collect::<BinaryHeap<Reverse<Pair>>>();
 
     loop {
@@ -161,7 +147,7 @@ mod helpers {
 
     impl Pair {
         pub fn new(pair: ((usize, [u64; 3]), (usize, [u64; 3]))) -> Self {
-            Self(pair, square_dist_enumerated(&pair))
+            Self(pair, square_dist(pair.0.1, pair.1.1))
         }
     }
 
@@ -280,21 +266,17 @@ mod helpers {
         circuits: &mut Vec<Vec<[u64; 3]>>,
         junctions: &[[u64; 3]],
     ) {
-        junctions
-            .iter()
-            .enumerate()
-            // iterate over pairs of junctions
-            .flat_map(|(i, &first)| {
-                std::iter::repeat(first).zip(junctions.iter().copied().skip(i + 1))
-            })
-            .collect::<Vec<([u64; 3], [u64; 3])>>()
+        pairs(junctions)
+            .collect::<Vec<(&[u64; 3], &[u64; 3])>>()
             // sort pairs by their distance to each other
-            .mutate(|pairs| pairs.sort_by_cached_key(square_dist))
+            .mutate(|pairs| {
+                pairs.sort_by_cached_key(|&(&lhs, &rhs)| helpers::square_dist(lhs, rhs))
+            })
             .into_iter()
             // take the specified number of pairs
             .take(NUM_MERGES)
             // merge each pair of circuits
-            .for_each(|(first, second)| merge_pair(circuits, first, second));
+            .for_each(|(&first, &second)| merge_pair(circuits, first, second));
     }
 
     // merge together the first `NUM_MERGES` pairs of circuits, sorted by the distance between circuit pairs
@@ -302,16 +284,12 @@ mod helpers {
         circuits: &mut helpers::Circuits,
         junctions: &[[u64; 3]],
     ) {
-        junctions
-            .iter()
-            .enumerate()
-            // iterate over pairs of junctions
-            .flat_map(|(i, &first)| {
-                std::iter::repeat((i, first)).zip(junctions.iter().copied().enumerate().skip(i + 1))
-            })
-            .collect::<Vec<((usize, [u64; 3]), (usize, [u64; 3]))>>()
+        pairs_enumerated(junctions)
+            .collect::<Vec<((usize, &[u64; 3]), (usize, &[u64; 3]))>>()
             // sort pairs by their distance to each other
-            .mutate(|pairs| pairs.sort_by_cached_key(helpers::square_dist_enumerated))
+            .mutate(|pairs| {
+                pairs.sort_by_cached_key(|&((_, &lhs), (_, &rhs))| helpers::square_dist(lhs, rhs))
+            })
             .into_iter()
             // take the specified number of pairs
             .take(NUM_MERGES)
@@ -367,17 +345,7 @@ mod helpers {
     }
 
     // find the squared distance between two points
-    pub fn square_dist(&(lhs, rhs): &([u64; 3], [u64; 3])) -> u64 {
-        lhs.into_iter()
-            .zip(rhs)
-            .map(|(a, b)| a.abs_diff(b).pow(2)) // (a - b)^2
-            .sum()
-    }
-
-    // find the squared distance between two points
-    pub fn square_dist_enumerated(
-        &((_, lhs), (_, rhs)): &((usize, [u64; 3]), (usize, [u64; 3])),
-    ) -> u64 {
+    pub fn square_dist(lhs: [u64; 3], rhs: [u64; 3]) -> u64 {
         lhs.into_iter()
             .zip(rhs)
             .map(|(a, b)| a.abs_diff(b).pow(2)) // (a - b)^2
